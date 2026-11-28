@@ -121,7 +121,7 @@ class RdsProfileStartupTest {
     void poolSettingsComeFromTheProfile() {
         HikariDataSource hikari = (HikariDataSource) dataSource;
         assertThat(hikari.getMaximumPoolSize()).isEqualTo(2);
-        assertThat(hikari.getMinimumIdle()).isZero();
+        assertThat(hikari.getMinimumIdle()).isEqualTo(1);
         assertThat(hikari.getIdleTimeout()).isEqualTo(120_000);
         assertThat(hikari.getMaxLifetime()).isEqualTo(1_500_000);
         assertThat(hikari.getConnectionTimeout()).isEqualTo(15_000);

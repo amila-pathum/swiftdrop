@@ -1,0 +1,25 @@
+# Allow-list: only what the image build needs enters the build context.
+*
+!mvnw
+!.mvn/
+!pom.xml
+!src/main/
+
+# Never send local secrets, even if one is placed inside an allowed folder.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/*.keystore
+**/*truststore*
+**/credentials*
+**/.aws/
+**/*.log
+**/*~
+**/*.swp
+**/*.tmp
+**/.DS_Store
+# The wrapper is script-only and downloads Maven itself.
+.mvn/wrapper/maven-wrapper.jar
