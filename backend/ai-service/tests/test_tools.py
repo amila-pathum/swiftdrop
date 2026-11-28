@@ -17,7 +17,7 @@ def test_expected_tools_are_available(role):
     if role == "MERCHANT":
         expected.update({"get_my_merchant_orders", "get_my_business_status"})
     if role in {"ADMIN", "DISPATCHER"}:
-        expected.update({"get_delivery_report", "get_dispatch_workload"})
+        expected.update({"get_delivery_report", "get_dispatch_workload", "list_waiting_parcels"})
     if role == "ADMIN":
         expected.update({"get_account_count", "get_pending_approvals", "get_delivery_zone"})
     assert {tool["name"] for tool in TOOLS if role in tool["roles"]} == expected

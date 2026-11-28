@@ -22,6 +22,18 @@ class PageTotal(BaseModel):
     totalElements: Count
 
 
+class WaitingParcel(BaseModel):
+    parcelId: UUID
+    trackingNumber: str | None
+    pickupArea: str | None
+    dropoffArea: str | None
+
+
+class WaitingParcelPage(PageTotal):
+    totalPages: Count
+    content: list[WaitingParcel]
+
+
 class MerchantOrder(BaseModel):
     trackingNumber: str
     status: str
@@ -186,6 +198,22 @@ class OperationsClient:
         except OperationsUnavailable:
             workload = "unavailable"
         return f"Waiting parcels: {waiting}.\nActive deliveries per courier: {workload}"
+
+    async def list_waiting_parcels(self, token, pickup_area=None, dropoff_area=None, page=1):
+        filters = {k: v for k, v in {"pickupArea": pickup_area, "dropoffArea": dropoff_area}.items() if v}
+        result = await self._get("/api/dispatch/parcels/unassigned", token, WaitingParcelPage,
+                                 page=page - 1, pageSize=5, **filters)
+        if result.totalElements == 0:
+            return "No parcels are waiting for assignment for this request."
+        if page > result.totalPages:
+            return f"The waiting list has {result.totalPages} pages. Please choose a page in that range."
+        lines = [f"{result.totalElements} parcels waiting for assignment. Page {page} of {result.totalPages}:"]
+        for parcel in result.content:
+            lines.append(f"{parcel.trackingNumber or parcel.parcelId}: "
+                         f"{parcel.pickupArea or 'Pickup area unknown'} → {parcel.dropoffArea or 'Dropoff area unknown'}")
+        if page < result.totalPages:
+            lines.append("Ask for the next page to see more.")
+        return "\n".join(lines)
 
     async def account_count(self, token, role=None, status=None):
         filters = {k: v for k, v in {"role": role, "status": status}.items() if v}

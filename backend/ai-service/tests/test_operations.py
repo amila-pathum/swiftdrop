@@ -47,9 +47,34 @@ def dashboard_call(role, tool, args, routes):
     ("MERCHANT", "get_account_count"),
     ("ADMIN", "get_my_business_status"),
     ("CUSTOMER", "get_my_merchant_orders"),
+    ("COURIER", "list_waiting_parcels"),
 ])
 def test_unauthorized_selection_never_calls_gateway(role, tool):
     assert "cannot perform" in dashboard_call(role, tool, {}, {})
+
+
+@pytest.mark.parametrize("role", ["DISPATCHER", "ADMIN"])
+def test_waiting_parcel_list_filters_and_pages(role):
+    reply = dashboard_call(role, "list_waiting_parcels", {
+        "pickup_area": "Kandy", "dropoff_area": "Colombo", "page": 2,
+    }, {"/api/dispatch/parcels/unassigned": (
+        {"page": "1", "pageSize": "5", "pickupArea": "Kandy", "dropoffArea": "Colombo"}, 200,
+        {"totalElements": 6, "totalPages": 2, "content": [{
+            "parcelId": "00000000-0000-0000-0000-000000000001", "trackingNumber": "SD-001",
+            "pickupArea": "Kandy", "dropoffArea": "Colombo", "deliveryAddress": "PRIVATE",
+        }]},
+    )})
+    assert "Page 2 of 2" in reply and "SD-001: Kandy → Colombo" in reply
+    assert "PRIVATE" not in reply
+
+
+@pytest.mark.parametrize("code,expected", [(200, "No parcels"), (503, "could not provide")])
+def test_waiting_parcel_empty_list_and_error(code, expected):
+    reply = dashboard_call("DISPATCHER", "list_waiting_parcels", {}, {
+        "/api/dispatch/parcels/unassigned": ({"page": "0", "pageSize": "5"}, code,
+                                            {"totalElements": 0, "totalPages": 0, "content": []}),
+    })
+    assert expected in reply
 
 
 def test_recent_merchant_orders_use_full_total_and_exclude_customer_details():

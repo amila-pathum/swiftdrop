@@ -281,7 +281,7 @@ describe('App routing', () => {
       ['CUSTOMER', '/customer/create-delivery', 'Book a delivery'],
       ['MERCHANT', '/merchant/orders', 'My recent orders'],
       ['COURIER', '/courier/deliveries', 'Today’s deliveries'],
-      ['DISPATCHER', '/dispatch', 'Check courier workload'],
+      ['DISPATCHER', '/dispatch', 'Waiting parcels'],
       ['ADMIN', '/admin/users', 'Check pending approvals'],
       ['CUSTOMER', '/profile', 'Estimate delivery fee'],
     ])('shows one assistant for %s on %s', (role, path, suggestion) => {

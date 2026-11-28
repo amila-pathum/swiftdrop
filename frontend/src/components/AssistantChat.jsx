@@ -21,6 +21,7 @@ const roleSuggestions = {
     { label: 'Update delivery status', message: 'How do I update the status of an assigned delivery?' },
   ],
   DISPATCHER: [
+    { label: 'Waiting parcels', message: 'Which parcels are waiting for a courier assignment?' },
     { label: 'Check courier workload', message: 'How many parcels are waiting and how many active deliveries does each courier have?' },
     { label: 'Assign a courier', message: 'How do I assign a waiting parcel to a courier?' },
     weeklyReport,

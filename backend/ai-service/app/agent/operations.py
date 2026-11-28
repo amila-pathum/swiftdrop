@@ -28,6 +28,12 @@ class City(NoFilters):
     city: str = Field(min_length=1, max_length=100)
 
 
+class WaitingParcelFilters(NoFilters):
+    pickup_area: str | None = Field(default=None, min_length=1, max_length=100)
+    dropoff_area: str | None = Field(default=None, min_length=1, max_length=100)
+    page: int = Field(default=1, ge=1, le=2147483647)
+
+
 class MyParcel(NoFilters):
     reference: str = Field(min_length=1, max_length=100, description="Tracking number or parcel UUID")
 
@@ -79,6 +85,11 @@ OPERATIONS = {
     "get_dispatch_workload": OperationsTool(
         DISPATCH, "Get the number of unassigned waiting parcels and active delivery counts per courier.",
         NoFilters, OperationsClient.dispatch_workload,
+    ),
+    "list_waiting_parcels": OperationsTool(
+        DISPATCH, "List parcels waiting for courier assignment, oldest first. Use pickup or dropoff area "
+        "only when requested. Return five per page; for follow-ups retain filters and use the requested page.",
+        WaitingParcelFilters, OperationsClient.list_waiting_parcels,
     ),
     "get_account_count": OperationsTool(
         ADMIN, "Count registered accounts, optionally filtered by role and account status.",
