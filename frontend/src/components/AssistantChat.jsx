@@ -11,12 +11,13 @@ const roleSuggestions = {
     { label: 'Book a delivery', message: 'How do I book a new delivery on the site?' },
   ],
   MERCHANT: [
-    { label: 'Find an order', message: 'How do I find an order in my merchant dashboard?' },
-    { label: 'Generate an API key', message: 'How do I generate a merchant API key?' },
+    { label: 'My recent orders', message: 'How many orders does my business have, and what are my latest orders?' },
+    { label: 'Business approval status', message: 'What is my business approval status?' },
     estimateFee,
   ],
   COURIER: [
-    { label: 'Today’s deliveries', message: 'Where can I see my assigned deliveries for today?' },
+    { label: 'Today’s deliveries', message: 'What deliveries do I have today?' },
+    { label: 'My availability', message: 'Am I available for assignments?' },
     { label: 'Update delivery status', message: 'How do I update the status of an assigned delivery?' },
   ],
   DISPATCHER: [

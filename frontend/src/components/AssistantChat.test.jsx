@@ -25,3 +25,17 @@ it('keeps the conversation when minimized and sends completed turns with a follo
     history: [{ message: 'Help me estimate a delivery fee.', reply: 'What is the parcel weight?' }],
   }, expect.objectContaining({ auth: true }))
 })
+
+it.each([
+  ['Today’s deliveries', 'What deliveries do I have today?'],
+  ['My availability', 'Am I available for assignments?'],
+  ['Update delivery status', 'How do I update the status of an assigned delivery?'],
+])('sends the courier suggestion %s', async (label, message) => {
+  apiClient.post.mockResolvedValueOnce({ reply: 'Courier reply' })
+  render(<AssistantChat role="COURIER" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Ask assistant' }))
+  fireEvent.click(screen.getByRole('button', { name: label }))
+  await screen.findByText('Courier reply')
+  expect(apiClient.post).toHaveBeenLastCalledWith('/api/ai/chat', { message, history: [] },
+    expect.objectContaining({ auth: true }))
+})

@@ -28,6 +28,10 @@ class City(NoFilters):
     city: str = Field(min_length=1, max_length=100)
 
 
+class MyParcel(NoFilters):
+    reference: str = Field(min_length=1, max_length=100, description="Tracking number or parcel UUID")
+
+
 @dataclass(frozen=True)
 class OperationsTool:
     roles: frozenset[str]
@@ -38,8 +42,32 @@ class OperationsTool:
 
 ADMIN = frozenset({"ADMIN"})
 DISPATCH = frozenset({"ADMIN", "DISPATCHER"})
+COURIER = frozenset({"COURIER"})
+MERCHANT = frozenset({"MERCHANT"})
 
 OPERATIONS = {
+    "get_my_merchant_orders": OperationsTool(
+        MERCHANT, "Get the signed-in business's total order count and up to five most recent "
+        "orders with their tracking numbers and delivery statuses.",
+        NoFilters, OperationsClient.my_merchant_orders,
+    ),
+    "get_my_business_status": OperationsTool(
+        MERCHANT, "Check the approval status of my own merchant business.",
+        NoFilters, OperationsClient.my_business_status,
+    ),
+    "get_my_deliveries": OperationsTool(
+        COURIER, "Show my assigned deliveries for today, with remaining, delivered and failed counts.",
+        NoFilters, OperationsClient.my_deliveries,
+    ),
+    "get_my_availability": OperationsTool(
+        COURIER, "Read my current courier availability for assignments.",
+        NoFilters, OperationsClient.my_availability,
+    ),
+    "get_my_delivery_detail": OperationsTool(
+        COURIER, "Get my assigned parcel's latest recorded update, current status and next dashboard action. "
+        "Ask which tracking number or parcel ID if the conversation does not identify one.",
+        MyParcel, OperationsClient.my_delivery_detail,
+    ),
     "get_pending_approvals": OperationsTool(
         ADMIN, "Count pending merchant and courier applications awaiting admin review.",
         NoFilters, OperationsClient.pending_approvals,

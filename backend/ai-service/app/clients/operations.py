@@ -2,10 +2,13 @@
 
 import asyncio
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+
+from app.clients.courier import Availability, DeliveryDetail, DeliveryPage
 
 
 class OperationsUnavailable(Exception):
@@ -17,6 +20,19 @@ Count = Annotated[int, Field(strict=True, ge=0)]
 
 class PageTotal(BaseModel):
     totalElements: Count
+
+
+class MerchantOrder(BaseModel):
+    trackingNumber: str
+    status: str
+
+
+class MerchantOrderPage(PageTotal):
+    content: list[MerchantOrder]
+
+
+class MerchantApproval(BaseModel):
+    status: Literal["PENDING", "APPROVED", "REJECTED"]
 
 
 class DeliveryDay(BaseModel):
@@ -53,6 +69,84 @@ class OperationsClient:
             return TypeAdapter(response_type).validate_json(response.content)
         except (httpx.HTTPError, ValidationError) as exc:
             raise OperationsUnavailable from exc
+
+    async def _my_delivery_pages(self, token, view):
+        page_number = 0
+        total = None
+        while True:
+            page = await self._get("/api/couriers/me/deliveries", token, DeliveryPage,
+                                   filter=view, page=page_number, size=100)
+            if page.page != page_number or (total is not None and page.totalElements != total):
+                raise OperationsUnavailable
+            total = page.totalElements
+            yield page
+            page_number += 1
+            if page_number >= page.totalPages:
+                return
+
+    async def my_deliveries(self, token):
+        deliveries = {}
+        async for page in self._my_delivery_pages(token, "today"):
+            for delivery in page.content:
+                deliveries[delivery.assignment.id] = delivery
+        if len(deliveries) != page.totalElements:
+            return "Your assignment list changed while loading. Please ask again for today's deliveries."
+        if not deliveries:
+            return "You have no deliveries assigned for today."
+        rows = deliveries.values()
+        pending = sum(row.pending for row in rows)
+        delivered = sum(row.parcel.status == "DELIVERED" for row in rows)
+        failed = sum(row.parcel.status == "FAILED" for row in rows)
+        lines = [f"Today: {len(rows)} assigned, {pending} still to do, {delivered} delivered, {failed} failed."]
+        for row in list(rows)[:10]:
+            label = row.parcel.status
+            if not row.assignment.active:
+                label += " (assignment inactive)"
+            lines.append(f"{row.parcel.reference}: {label}")
+        if len(rows) > 10:
+            lines.append("Open Today to see the full list.")
+        return "\n".join(lines)
+
+    async def my_availability(self, token):
+        result = await self._get("/api/couriers/me/availability", token, Availability)
+        return f"Your courier availability is {result.availability}."
+
+    async def _assigned_parcel_id(self, token, reference):
+        try:
+            return UUID(reference)
+        except ValueError:
+            pass
+        for view in ("active", "history"):
+            async for page in self._my_delivery_pages(token, view):
+                for row in page.content:
+                    if row.parcel.reference.casefold() == reference.casefold():
+                        return row.parcel.id
+        return None
+
+    async def my_delivery_detail(self, token, reference):
+        parcel_id = await self._assigned_parcel_id(token, reference)
+        if parcel_id is None:
+            return "I couldn't find that tracking number in your assigned deliveries."
+        try:
+            detail = await self._get(f"/api/couriers/me/deliveries/{parcel_id}", token, DeliveryDetail)
+        except OperationsUnavailable as exc:
+            error = exc.__cause__
+            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in {403, 404}:
+                return "That delivery is unavailable to your courier account. Check your Deliveries page."
+            raise
+        return detail.describe()
+
+    async def my_merchant_orders(self, token):
+        orders = await self._get("/api/parcels/merchant", token, MerchantOrderPage, page=0, size=5)
+        if orders.totalElements == 0:
+            return "You have no merchant orders yet."
+        lines = [f"Your business has {orders.totalElements} orders. Most recent:"]
+        lines.extend(f"{order.trackingNumber}: {order.status}" for order in orders.content)
+        return "\n".join(lines)
+
+    async def my_business_status(self, token):
+        profile = await self._get("/api/merchants/me", token, MerchantApproval)
+        return f"Your business approval status is {profile.status}."
 
     async def pending_approvals(self, token):
         async def pending_count(path):

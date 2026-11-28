@@ -45,9 +45,38 @@ def dashboard_call(role, tool, args, routes):
     ("DISPATCHER", "get_pending_approvals"),
     ("COURIER", "get_delivery_zone"),
     ("MERCHANT", "get_account_count"),
+    ("ADMIN", "get_my_business_status"),
+    ("CUSTOMER", "get_my_merchant_orders"),
 ])
 def test_unauthorized_selection_never_calls_gateway(role, tool):
     assert "cannot perform" in dashboard_call(role, tool, {}, {})
+
+
+def test_recent_merchant_orders_use_full_total_and_exclude_customer_details():
+    reply = dashboard_call("MERCHANT", "get_my_merchant_orders", {}, {
+        "/api/parcels/merchant": ({"page": "0", "size": "5"}, 200, {
+            "totalElements": 83,
+            "content": [{"trackingNumber": "SD-123", "status": "IN_TRANSIT", "receiverName": "PRIVATE"}],
+        }),
+    })
+    assert "83 orders" in reply and "SD-123: IN_TRANSIT" in reply
+    assert "PRIVATE" not in reply
+
+
+@pytest.mark.parametrize("code,expected", [(200, "no merchant orders"), (503, "could not provide")])
+def test_empty_merchant_orders_and_service_failure(code, expected):
+    reply = dashboard_call("MERCHANT", "get_my_merchant_orders", {}, {
+        "/api/parcels/merchant": ({"page": "0", "size": "5"}, code, {"content": [], "totalElements": 0}),
+    })
+    assert expected in reply
+
+
+@pytest.mark.parametrize("status", ["PENDING", "APPROVED", "REJECTED"])
+def test_merchant_can_read_own_business_status(status):
+    reply = dashboard_call("MERCHANT", "get_my_business_status", {}, {
+        "/api/merchants/me": ({}, 200, {"status": status, "registrationNumber": "PRIVATE"}),
+    })
+    assert reply == f"Your business approval status is {status}."
 
 
 def test_approvals_keep_partial_result_private():
@@ -103,3 +132,83 @@ def test_zone_lookup_includes_inactive_locality_matches():
 def test_invalid_account_filters_do_not_broaden_query():
     reply = dashboard_call("ADMIN", "get_account_count", {"status": "BANANA"}, {})
     assert "check the filters" in reply
+
+
+def test_admin_cannot_access_courier_self_lookup():
+    assert "cannot perform" in dashboard_call("ADMIN", "get_my_deliveries", {}, {})
+
+
+@pytest.mark.parametrize("state", ["AVAILABLE", "BUSY", "OFFLINE"])
+def test_my_availability_only_returns_availability(state):
+    reply = dashboard_call("COURIER", "get_my_availability", {}, {
+        "/api/couriers/me/availability": ({}, 200, {"availability": state, "name": "PRIVATE"}),
+    })
+    assert reply == f"Your courier availability is {state}."
+
+
+def courier_row(index, status="CREATED", active=True):
+    parcel_id = f"00000000-0000-0000-0000-{index:012d}"
+    return {
+        "assignment": {"id": parcel_id, "active": active},
+        "parcel": {"id": parcel_id, "trackingNumber": f"SD-{index}", "status": status,
+                   "receiverPhone": "PRIVATE", "history": []},
+    }
+
+
+def test_today_counts_all_pages_and_uses_dashboard_active_rules():
+    rows = [courier_row(i) for i in range(1, 100)]
+    rows.extend([courier_row(100, active=False), courier_row(101, "DELIVERED"), courier_row(102, "FAILED")])
+    requested = []
+
+    def respond(request):
+        assert request.url.path == "/api/couriers/me/deliveries"
+        assert request.headers["Authorization"] == "Bearer courier-jwt"
+        page = int(request.url.params["page"])
+        assert dict(request.url.params) == {"page": str(page), "filter": "today", "size": "100"}
+        requested.append(page)
+        return httpx.Response(200, json={"page": page, "totalPages": 2, "totalElements": 102,
+                                         "content": rows[100 * page:100 * (page + 1)]})
+
+    async def run():
+        async with httpx.AsyncClient(base_url="http://gateway", transport=httpx.MockTransport(respond)) as http:
+            return await OperationsClient(http).my_deliveries("courier-jwt")
+    reply = asyncio.run(run())
+    assert requested == [0, 1]
+    assert "102 assigned, 99 still to do, 1 delivered, 1 failed" in reply
+    assert "SD-1: CREATED" in reply and "PRIVATE" not in reply
+
+
+@pytest.mark.parametrize("status,expected", [(200, "no deliveries assigned"), (503, "could not provide")])
+def test_empty_today_is_distinct_from_failure(status, expected):
+    reply = dashboard_call("COURIER", "get_my_deliveries", {}, {
+        "/api/couriers/me/deliveries": ({"page": "0", "filter": "today", "size": "100"}, status,
+                                       {"page": 0, "totalPages": 0, "totalElements": 0, "content": []}),
+    })
+    assert expected in reply
+
+
+def test_next_step_resolves_own_tracking_number_and_uses_latest_recorded_update():
+    row = courier_row(1, "PICKED_UP")
+    row["parcel"]["history"] = [
+        {"status": "PICKED_UP", "recordedAt": "2026-11-28T08:04:00Z"},
+        {"status": "CREATED", "recordedAt": "2026-11-27T01:00:00Z"},
+    ]
+    parcel_id = row["parcel"]["id"]
+    reply = dashboard_call("COURIER", "get_my_delivery_detail", {"reference": "sd-1"}, {
+        "/api/couriers/me/deliveries": ({"page": "0", "filter": "active", "size": "100"}, 200,
+                                       {"page": 0, "totalPages": 1, "totalElements": 1, "content": [row]}),
+        f"/api/couriers/me/deliveries/{parcel_id}": ({}, 200, row),
+    })
+    assert "PICKED_UP at 2026-11-28 13:34" in reply and "select In transit" in reply
+    assert "PRIVATE" not in reply
+
+
+def test_inactive_assignment_has_no_next_step_and_foreign_uuid_is_denied():
+    row = courier_row(1, active=False)
+    args = {"reference": row["parcel"]["id"]}
+    path = f"/api/couriers/me/deliveries/{args['reference']}"
+    reply = dashboard_call("COURIER", "get_my_delivery_detail", args, {path: ({}, 200, row)})
+    assert "no further courier action" in reply
+    assert "no recorded status updates" in reply
+    denied = dashboard_call("COURIER", "get_my_delivery_detail", args, {path: ({}, 403, {})})
+    assert "unavailable to your courier account" in denied

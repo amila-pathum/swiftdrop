@@ -33,6 +33,10 @@ Business profile for the merchant profile.
     "COURIER": """
 Open Today for today's work. Open Deliveries to find an assigned parcel,
 select Open Delivery and use the available action for its current status.
+In Update delivery, choose the appropriate status and confirm it. For Delivered,
+enter the recipient name or attach a proof photo in the form. For Failed, choose
+a failure reason. Change Availability on Today. For questions about your own
+work, use the courier lookups for live answers; use these steps for how-to questions.
 Open Profile for the courier profile.
 """,
     "DISPATCHER": DISPATCH_GUIDE,

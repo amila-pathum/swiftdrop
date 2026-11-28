@@ -173,6 +173,6 @@ def test_model_cannot_invoke_tool_excluded_for_role(monkeypatch):
         "Estimate this fee", "user-jwt", gemini, AsyncMock(), pricing, role="COURIER",
     ))
     offered = gemini.aio.models.generate_content.await_args.kwargs["config"].tools[0]
-    assert [tool.name for tool in offered.function_declarations] == ["track_parcel"]
+    assert "estimate_fee" not in {tool.name for tool in offered.function_declarations}
     assert answer == "I cannot perform that operation."
     pricing.estimate_fee.assert_not_awaited()

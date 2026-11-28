@@ -279,7 +279,7 @@ describe('App routing', () => {
     it.each([
       ['CUSTOMER', '/customer/deliveries', 'Track a parcel'],
       ['CUSTOMER', '/customer/create-delivery', 'Book a delivery'],
-      ['MERCHANT', '/merchant/orders', 'Find an order'],
+      ['MERCHANT', '/merchant/orders', 'My recent orders'],
       ['COURIER', '/courier/deliveries', 'Today’s deliveries'],
       ['DISPATCHER', '/dispatch', 'Check courier workload'],
       ['ADMIN', '/admin/users', 'Check pending approvals'],
