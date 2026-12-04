@@ -45,7 +45,23 @@ jobs:
 
       - name: Build service
         working-directory: backend/${{ matrix.service }}
-        run: mvn -B -DskipTests package
+        run: |
+          for attempt in 1 2 3; do
+            if mvn -B -DskipTests package; then
+              exit 0
+            else
+              build_status=$?
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "Maven build failed after all 3 attempts."
+              exit "$build_status"
+            fi
+
+            delay=$((attempt * 30))
+            echo "Maven build attempt ${attempt}/3 failed. Retrying in ${delay} seconds..."
+            sleep "$delay"
+          done
 
   ai-build:
     name: AI Service Build
