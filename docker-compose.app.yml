@@ -220,13 +220,32 @@ services:
       <<: *health
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8087/actuator/health"]
 
+  ai-service:
+    image: swiftdrop-ai-service:${DOCKER_IMAGE_TAG:-local}
+    build: ./backend/ai-service
+    restart: unless-stopped
+    mem_limit: 512m
+    networks: [swiftdrop-app]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      PARCEL_SERVICE_URL: http://parcel-service:8082
+      PRICING_SERVICE_URL: http://pricing-service:8086
+      SWIFTDROP_GATEWAY_URL: http://api-gateway:8080
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8088/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   api-gateway:
     <<: *java-service
     image: swiftdrop-api-gateway:${DOCKER_IMAGE_TAG:-local}
     environment:
       <<: *common-env
       FRONTEND_ORIGIN: http://localhost:${DOCKER_FRONTEND_PORT:-3000}
-      # The AI service is not part of this stack; /api/ai/** answers 503.
+      AI_SERVICE_URL: http://ai-service:8088
     ports:
       - "127.0.0.1:${DOCKER_GATEWAY_PORT:-8080}:8080"
     healthcheck:

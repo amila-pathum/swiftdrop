@@ -48,6 +48,28 @@ management UI are published, and only on 127.0.0.1.
 
 ## Configuration
 
+### AI assistant
+
+Set `GEMINI_API_KEY=your-key` in the repository root `.env` (git-ignored).
+Compose passes it only to `ai-service`, together with the shared JWT secret
+and the internal Parcel, Pricing and Gateway URLs. Never put it in frontend env files.
+
+Build and start the assistant with the application:
+
+```bash
+docker compose -f docker-compose.app.yml --env-file .env --env-file .env.docker-local up -d --build --wait
+```
+
+After adding or changing the key, apply it with:
+
+```bash
+docker compose -f docker-compose.app.yml --env-file .env --env-file .env.docker-local up -d --force-recreate ai-service
+```
+
+Open <http://localhost:3000>, sign in, and use **Ask assistant**.
+Without a key, the AI health endpoint still reports UP, but authenticated chat
+returns HTTP 503, `Assistant is not configured`.
+
 Two env files are read, **only for substitution into `docker-compose.app.yml`**;
 neither is copied into a container. Each container gets only the variables listed
 for it in the Compose file, so the AWS access keys in `.env` never reach a container.

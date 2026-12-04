@@ -28,7 +28,7 @@ describe('endpoint registry', () => {
     expect(available.sort()).toEqual([
       'changeUserStatus', 'confirmPasswordReset', 'courierApplication', 'createStaffUser',
       'createZone', 'currentUser', 'deleteZone', 'disableZone',
-      'enableZone', 'getAdminUser', 'getRateCard', 'getRateVersions', 'getZoneById', 'getZones',
+      'enableZone', 'forgotPassword', 'getAdminUser', 'getRateCard', 'getRateVersions', 'getZoneById', 'getZones',
       'googleExchange', 'listAdminUsers', 'login', 'logout', 'markNotificationAsRead',
       'merchantApplication', 'myCourierApplication', 'myMerchantApplication', 'notifications',
       'pricingQuote', 'publishRates', 'refresh', 'register', 'registerCourier', 'registerMerchant',
