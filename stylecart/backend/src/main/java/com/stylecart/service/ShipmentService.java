@@ -40,11 +40,19 @@ public class ShipmentService {
 
     public OrderService.OrderView withTracking(OrderService.OrderView order) {
         if (order.trackingNumber() == null) return order;
+        try {
+            return withTracking(order, settings.trackingGateway());
+        } catch (ResponseStatusException exception) {
+            return order;
+        }
+    }
+
+    private OrderService.OrderView withTracking(OrderService.OrderView order, String gateway) {
         Tracking tracking;
         try {
-            tracking = trackingHttp.get().uri(settings.trackingGateway() + "/api/parcels/track/{number}",
+            tracking = trackingHttp.get().uri(gateway + "/api/parcels/track/{number}",
                 order.trackingNumber()).retrieve().body(Tracking.class);
-        } catch (RestClientException | ResponseStatusException exception) {
+        } catch (RestClientException exception) {
             return order;
         }
         if (tracking == null || !order.trackingNumber().equals(tracking.trackingNumber())
@@ -73,14 +81,24 @@ public class ShipmentService {
     public List<OrderService.OrderView> withTracking(List<OrderService.OrderView> orders) {
         var updated = new ArrayList<>(orders);
         var positions = new ArrayList<Integer>();
-        var lookups = new ArrayList<Callable<OrderService.OrderView>>();
         for (int index = 0; index < orders.size(); index++) {
             var order = orders.get(index);
             if (order.trackingNumber() == null || "DELIVERED".equals(order.deliveryStatus())
                     || "CANCELLED".equals(order.deliveryStatus())) continue;
             positions.add(index);
-            lookups.add(() -> withTracking(order));
         }
+        if (positions.isEmpty()) return updated;
+
+        // The timed batch can interrupt workers. Read settings before submitting HTTP-only jobs.
+        String gateway;
+        try {
+            gateway = settings.trackingGateway();
+        } catch (ResponseStatusException exception) {
+            return updated;
+        }
+        List<Callable<OrderService.OrderView>> lookups = positions.stream()
+            .<Callable<OrderService.OrderView>>map(index -> () -> withTracking(orders.get(index), gateway))
+            .toList();
         try {
             var results = trackingLookups.invokeAll(lookups, 4, TimeUnit.SECONDS);
             for (int index = 0; index < results.size(); index++) {

@@ -154,6 +154,17 @@ class StyleCartIntegrationTest {
         mvc.perform(get("/api/admin/live").with(user(buyer.email).roles("CUSTOMER")))
             .andExpect(status().isForbidden());
     }
+    @Test void liveStreamTimeoutCompletesTheEventStreamCleanly() throws Exception{
+        var session = new MockHttpSession();
+        var stream = mvc.perform(get("/api/customer/live").session(session).with(user(buyer.email).roles("CUSTOMER")))
+            .andExpect(request().asyncStarted()).andReturn();
+        var context = (org.springframework.mock.web.MockAsyncContext) stream.getRequest().getAsyncContext();
+        var timeout = new jakarta.servlet.AsyncEvent(context);
+        for (var listener : context.getListeners()) listener.onTimeout(timeout);
+        mvc.perform(asyncDispatch(stream)).andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM));
+    }
+
     @Test void sseNotifiesOnlyTheOrderOwnerAndAdminsAfterCommit() throws Exception{
         var session1=new MockHttpSession();
         var session2=new MockHttpSession();

@@ -15,6 +15,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ShipmentTrackingTest {
@@ -36,7 +38,11 @@ class ShipmentTrackingTest {
         gateway.start();
         try {
             var settings = mock(SettingsService.class);
-            when(settings.trackingGateway()).thenReturn("http://127.0.0.1:" + gateway.getAddress().getPort());
+            Thread requestThread = Thread.currentThread();
+            when(settings.trackingGateway()).thenAnswer(invocation -> {
+                assertThat(Thread.currentThread()).isSameAs(requestThread);
+                return "http://127.0.0.1:" + gateway.getAddress().getPort();
+            });
             var shipments = new ShipmentService(settings, mock(BookingTransactions.class), mock(OrderService.class));
             var inTransit = event("IN_TRANSIT", "2026-12-04T08:45:35Z");
             var order = new OrderService.OrderView(UUID.randomUUID(), "SC-1", 1L, null, null, null,
@@ -51,9 +57,11 @@ class ShipmentTrackingTest {
 
             var newer = order.withTracking("CANCELLED", List.of(event("CANCELLED", "2026-12-04T08:47:00Z")));
             assertThat(shipments.withTracking(newer).deliveryStatus()).isEqualTo("CANCELLED");
-            assertThat(shipments.withTracking(List.of(order, newer)))
+            clearInvocations(settings);
+            assertThat(shipments.withTracking(List.of(order, newer, order)))
                 .extracting(OrderService.OrderView::deliveryStatus)
-                .containsExactly("DELIVERED", "CANCELLED");
+                .containsExactly("DELIVERED", "CANCELLED", "DELIVERED");
+            verify(settings).trackingGateway();
         } finally {
             gateway.stop(0);
         }
