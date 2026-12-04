@@ -1,0 +1,93 @@
+name: Deploy SwiftDrop to Production
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  deploy:
+    name: Deploy approved release
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout release
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Resolve release commit SHA
+        id: release
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify CI build succeeded
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          gh run list \
+            --workflow ci.yml \
+            --commit "$SHA" \
+            --json status,conclusion,event \
+            --jq 'any(.[]; .event == "push" and .status == "completed" and .conclusion == "success")' \
+            | grep -qx true
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify release images exist
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -e
+
+          images=(
+            swiftdrop-identity
+            swiftdrop-parcel
+            swiftdrop-merchant
+            swiftdrop-courier
+            swiftdrop-dispatch
+            swiftdrop-pricing
+            swiftdrop-notification
+            swiftdrop-api-gateway
+            swiftdrop-ai-service
+            swiftdrop-frontend
+          )
+
+          for image in "${images[@]}"; do
+            echo "Checking ${image}:sha-${SHA}"
+            docker manifest inspect \
+              "ghcr.io/amila-pathum/${image}:sha-${SHA}" \
+              > /dev/null
+          done
+
+      - name: Deploy to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > ~/.ssh/swiftdrop_key
+          chmod 600 ~/.ssh/swiftdrop_key
+
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/swiftdrop_key \
+            -o IdentitiesOnly=yes \
+            "${EC2_USER}@${EC2_HOST}" \
+            "~/swiftdrop-deploy.sh ${SHA}"
