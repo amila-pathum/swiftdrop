@@ -177,7 +177,8 @@ async def answer_message(
         return "The delivery information is currently unavailable."
 
     tool_response = types.Content(
-        role="tool",
+        # Function results are caller input; Gemini accepts user/model roles.
+        role="user",
         parts=[
             types.Part.from_function_response(
                 name=call.name,
