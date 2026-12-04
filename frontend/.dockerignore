@@ -1,0 +1,30 @@
+# Allow-list: only what the Vite build needs enters the build context.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!nginx.conf
+!public/
+!src/
+
+# Tests are not part of the production bundle.
+src/**/*.test.js
+src/**/*.test.jsx
+src/setupTests.js
+src/test/
+
+# Never send local settings or secrets, even inside an allowed folder.
+**/.env
+**/.env.*
+**/*.local
+**/*.pem
+**/*.key
+**/credentials*
+**/node_modules
+**/dist
+**/coverage
+**/*.log
+**/*~
+**/*.swp
+**/.DS_Store

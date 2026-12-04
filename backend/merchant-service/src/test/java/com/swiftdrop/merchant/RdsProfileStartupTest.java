@@ -196,7 +196,7 @@ class RdsProfileStartupTest {
                 .isEqualTo(2);
 
         assertThat(hikari.getMinimumIdle())
-                .isZero();
+                .isEqualTo(1);
 
         assertThat(hikari.getIdleTimeout())
                 .isEqualTo(120_000);

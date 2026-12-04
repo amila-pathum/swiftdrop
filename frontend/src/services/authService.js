@@ -141,8 +141,8 @@ export function logout() {
 }
 
 /**
- * NOT AVAILABLE YET: asks the Identity Service to email a password reset link.
- * Rejects with NOT_IMPLEMENTED until SwiftDrop has email delivery.
+ * Asks the Identity Service to email a password reset link.
+ * Returns the same response whether or not the account exists.
  */
 export function requestPasswordReset(email) {
   return callEndpoint(ENDPOINTS.forgotPassword, { body: { email } })

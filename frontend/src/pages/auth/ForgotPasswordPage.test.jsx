@@ -31,7 +31,7 @@ describe('ForgotPasswordPage', () => {
     expect(requestPasswordReset).not.toHaveBeenCalled()
   })
 
-  it('says honestly that reset is not available while the endpoint is planned', async () => {
+  it('reports when the backend email integration is not configured', async () => {
     requestPasswordReset.mockRejectedValue(new ApiError('n/a', {
       status: 501, kind: ApiErrorKind.NOT_IMPLEMENTED,
     }))

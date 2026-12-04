@@ -239,10 +239,17 @@ describe('authService', () => {
   })
 
   describe('requestPasswordReset', () => {
-    it('is planned: rejects without calling the backend', async () => {
-      const error = await requestPasswordReset('user@example.com').catch((e) => e)
-      expect(error.kind).toBe('NOT_IMPLEMENTED')
-      expect(fetchMock).not.toHaveBeenCalled()
+    it('requests an emailed reset link without authentication', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(202, { message: 'If an account exists, a link has been sent' }))
+
+      await requestPasswordReset('user@example.com')
+
+      expect(fetchMock).toHaveBeenCalledOnce()
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe(`${API_BASE_URL}/api/auth/password-reset/request`)
+      expect(init.method).toBe('POST')
+      expect(JSON.parse(init.body)).toEqual({ email: 'user@example.com' })
+      expect(init.headers.Authorization).toBeUndefined()
     })
   })
 
