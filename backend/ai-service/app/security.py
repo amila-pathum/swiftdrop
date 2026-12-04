@@ -1,18 +1,20 @@
 import base64
 import binascii
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 
 import jwt
 from fastapi import Header, HTTPException
 
+from app.agent.tools import DASHBOARD_ROLES
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
     user_id: int
     email: str
     role: str
+    access_token: str = field(repr=False)
 
 
 def require_user(
@@ -71,10 +73,15 @@ def require_user(
         ):
             raise ValueError("Invalid identity claims")
 
+        # The gateway also accepts older signed tokens issued before the status claim.
+        if claims.get("status", "ACTIVE") != "ACTIVE" or role not in DASHBOARD_ROLES:
+            raise HTTPException(status_code=403, detail="Access is denied")
+
         return AuthenticatedUser(
             user_id=user_id,
             email=email,
             role=role,
+            access_token=token,
         )
 
     except (jwt.PyJWTError, TypeError, ValueError) as exc:
