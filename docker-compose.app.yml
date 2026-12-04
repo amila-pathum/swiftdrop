@@ -1,0 +1,275 @@
+# The whole SwiftDrop application in containers, using the existing AWS RDS
+# PostgreSQL. There is deliberately NO PostgreSQL service here: each of the seven
+# database services connects to its own database on RDS with its own login.
+#
+# Separate from docker-compose.yml (local development infrastructure), which is
+# unchanged. Guide: infrastructure/docs/local-docker-deployment.md
+#
+#   cp .env.docker-local.example .env.docker-local     # once; set the RabbitMQ password
+#   docker compose -f docker-compose.app.yml --env-file .env --env-file .env.docker-local up -d
+#
+# Values are interpolated from the two env files. Each container receives only
+# the variables listed under its "environment"; AWS access keys are never passed.
+# Do not run "docker compose config" without --quiet: it prints the secrets.
+#
+# Only one copy of SwiftDrop may run against RDS at a time: stop run-all.sh /
+# run-service.sh (DB_PROFILE=rds) first, or the two stacks take each other's
+# outbox events and publish them to different RabbitMQ brokers.
+
+name: swiftdrop-app
+
+x-java-service: &java-service
+  restart: unless-stopped
+  mem_limit: 768m
+  networks: [swiftdrop-app]
+
+# Shared by every Java service. Internal URLs use Compose DNS names, never localhost.
+x-common-env: &common-env
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+  JAVA_OPTS: -XX:MaxRAMPercentage=70.0 -XX:+ExitOnOutOfMemoryError
+  IDENTITY_SERVICE_URL: http://identity-service:8081
+  PARCEL_SERVICE_URL: http://parcel-service:8082
+  MERCHANT_SERVICE_URL: http://merchant-service:8083
+  COURIER_SERVICE_URL: http://courier-service:8084
+  DISPATCH_SERVICE_URL: http://dispatch-service:8085
+  PRICING_SERVICE_URL: http://pricing-service:8086
+  NOTIFICATION_SERVICE_URL: http://notification-service:8087
+
+# AWS RDS, profile "rds" (application-rds.properties): TLS (sslmode=require),
+# schema public, ddl-auto=validate. Flyway is off unless DOCKER_FLYWAY_ENABLED=true;
+# clean is always disabled.
+x-rds-env: &rds-env
+  SPRING_PROFILES_ACTIVE: rds
+  DB_HOST: ${RDS_DB_HOST:?RDS_DB_HOST must be set in .env}
+  DB_PORT: ${RDS_DB_PORT:-5432}
+  SPRING_FLYWAY_ENABLED: ${DOCKER_FLYWAY_ENABLED:-false}
+  SPRING_FLYWAY_CLEAN_DISABLED: "true"
+  SPRING_FLYWAY_CONNECT_RETRIES: "10"
+  SPRING_FLYWAY_CONNECT_RETRIES_INTERVAL: "10"
+
+x-rabbit-env: &rabbit-env
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: ${DOCKER_RABBITMQ_USER:?set DOCKER_RABBITMQ_USER in .env.docker-local}
+  RABBITMQ_PASSWORD: ${DOCKER_RABBITMQ_PASSWORD:?set DOCKER_RABBITMQ_PASSWORD in .env.docker-local}
+  RABBITMQ_VHOST: /
+
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  # Startup includes the TLS connection to RDS and schema validation.
+  start_period: 180s
+
+x-needs-rabbit: &needs-rabbit
+  rabbitmq:
+    condition: service_healthy
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    networks: [swiftdrop-app]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${DOCKER_RABBITMQ_USER:?set DOCKER_RABBITMQ_USER in .env.docker-local}
+      RABBITMQ_DEFAULT_PASS: ${DOCKER_RABBITMQ_PASSWORD:?set DOCKER_RABBITMQ_PASSWORD in .env.docker-local}
+    # The same configuration as docker-compose.yml: definitions.json declares the
+    # exchanges, the dead-letter exchange and the queues that only exist there;
+    # init-rabbitmq.sh creates the application user after the import.
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./infrastructure/docker/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./infrastructure/docker/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./infrastructure/docker/rabbitmq/init-rabbitmq.sh:/usr/local/bin/init-rabbitmq.sh:ro
+    command: ["/bin/bash", "/usr/local/bin/init-rabbitmq.sh"]
+    # AMQP (5672) stays inside the Compose network; only the management UI is
+    # published, on localhost.
+    ports:
+      - "127.0.0.1:${DOCKER_RABBITMQ_MANAGEMENT_PORT:-15673}:15672"
+    # Healthy only when the broker runs, the definitions (including the queues no
+    # service declares itself) are loaded, and the application user exists.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          rabbitmq-diagnostics -q check_running &&
+          rabbitmqctl -q list_queues name | grep -qx dispatch.parcel-status-changed &&
+          rabbitmqctl -q list_queues name | grep -qx webhook.parcel-status-changed &&
+          rabbitmqctl -q list_queues name | grep -qx notification.parcel-status-changed &&
+          rabbitmqctl -q list_users | awk '{print $$1}' | grep -qxF "$$RABBITMQ_DEFAULT_USER"
+      interval: 10s
+      timeout: 15s
+      retries: 12
+      start_period: 30s
+
+  identity-service:
+    <<: *java-service
+    image: swiftdrop-identity:${DOCKER_IMAGE_TAG:-local}
+    environment:
+      <<: [*common-env, *rds-env]
+      DB_NAME: ${RDS_IDENTITY_DB_NAME:?}
+      DB_USERNAME: ${RDS_IDENTITY_DB_USERNAME:?}
+      DB_PASSWORD: ${RDS_IDENTITY_DB_PASSWORD:?}
+      FRONTEND_ORIGIN: http://localhost:${DOCKER_FRONTEND_PORT:-3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: http://localhost:${DOCKER_GATEWAY_PORT:-8080}/login/oauth2/code/google
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      ADMIN_BOOTSTRAP_NAME: ${ADMIN_BOOTSTRAP_NAME:-SwiftDrop Administrator}
+      # Service-to-service token for the internal user and email endpoints.
+      INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:-}
+      # Checks the merchant service's requests for short-lived merchant-order tokens
+      # (/internal/merchant-order-tokens); must match merchant-service's value.
+      MERCHANT_ORDER_SERVICE_TOKEN: ${MERCHANT_ORDER_SERVICE_TOKEN:-}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8081/actuator/health"]
+
+  pricing-service:
+    <<: *java-service
+    image: swiftdrop-pricing:${DOCKER_IMAGE_TAG:-local}
+    environment:
+      <<: [*common-env, *rds-env]
+      DB_NAME: ${RDS_PRICING_DB_NAME:?}
+      DB_USERNAME: ${RDS_PRICING_DB_USERNAME:?}
+      DB_PASSWORD: ${RDS_PRICING_DB_PASSWORD:?}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8086/actuator/health"]
+
+  parcel-service:
+    <<: *java-service
+    image: swiftdrop-parcel:${DOCKER_IMAGE_TAG:-local}
+    depends_on: *needs-rabbit
+    environment:
+      <<: [*common-env, *rds-env, *rabbit-env]
+      DB_NAME: ${RDS_PARCEL_DB_NAME:?}
+      DB_USERNAME: ${RDS_PARCEL_DB_USERNAME:?}
+      DB_PASSWORD: ${RDS_PARCEL_DB_PASSWORD:?}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8082/actuator/health"]
+
+  merchant-service:
+    <<: *java-service
+    image: swiftdrop-merchant:${DOCKER_IMAGE_TAG:-local}
+    environment:
+      <<: [*common-env, *rds-env]
+      DB_NAME: ${RDS_MERCHANT_DB_NAME:?}
+      DB_USERNAME: ${RDS_MERCHANT_DB_USERNAME:?}
+      DB_PASSWORD: ${RDS_MERCHANT_DB_PASSWORD:?}
+      INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:-}
+      WEBHOOK_ENCRYPTION_KEY: ${WEBHOOK_ENCRYPTION_KEY:-}
+      MERCHANT_ORDER_SERVICE_TOKEN: ${MERCHANT_ORDER_SERVICE_TOKEN:-}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8083/actuator/health"]
+
+  courier-service:
+    <<: *java-service
+    image: swiftdrop-courier:${DOCKER_IMAGE_TAG:-local}
+    depends_on: *needs-rabbit
+    environment:
+      <<: [*common-env, *rds-env, *rabbit-env]
+      DB_NAME: ${RDS_COURIER_DB_NAME:?}
+      DB_USERNAME: ${RDS_COURIER_DB_USERNAME:?}
+      DB_PASSWORD: ${RDS_COURIER_DB_PASSWORD:?}
+      # S3 off: an empty bucket selects UnconfiguredPhotoStorage, so no S3 client
+      # is created. Photo uploads answer 503 and stored photos show no image.
+      # No AWS credentials are passed, and the instance-metadata lookup is off.
+      COURIER_PHOTO_BUCKET: ""
+      AWS_EC2_METADATA_DISABLED: "true"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8084/actuator/health"]
+
+  dispatch-service:
+    <<: *java-service
+    image: swiftdrop-dispatch:${DOCKER_IMAGE_TAG:-local}
+    depends_on: *needs-rabbit
+    environment:
+      <<: [*common-env, *rds-env, *rabbit-env]
+      DB_NAME: ${RDS_DISPATCH_DB_NAME:?}
+      DB_USERNAME: ${RDS_DISPATCH_DB_USERNAME:?}
+      DB_PASSWORD: ${RDS_DISPATCH_DB_PASSWORD:?}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8085/actuator/health"]
+
+  notification-service:
+    <<: *java-service
+    image: swiftdrop-notification:${DOCKER_IMAGE_TAG:-local}
+    depends_on: *needs-rabbit
+    environment:
+      <<: [*common-env, *rds-env, *rabbit-env]
+      # Its rds profile reads NOTIFICATION_DB_* rather than DB_*.
+      NOTIFICATION_DB_NAME: ${RDS_NOTIFICATION_DB_NAME:?}
+      NOTIFICATION_DB_USERNAME: ${RDS_NOTIFICATION_DB_USERNAME:?}
+      NOTIFICATION_DB_PASSWORD: ${RDS_NOTIFICATION_DB_PASSWORD:?}
+      INTERNAL_WEBHOOK_TOKEN: ${INTERNAL_WEBHOOK_TOKEN:-}
+      SWIFTDROP_WEBHOOKS_CONSUMER_ENABLED: ${DOCKER_WEBHOOKS_ENABLED:-false}
+      SWIFTDROP_WEBHOOKS_WORKER_ENABLED: ${DOCKER_WEBHOOKS_ENABLED:-false}
+      SWIFTDROP_WEBHOOKS_ALLOWED_ORIGINS: ${SWIFTDROP_WEBHOOKS_ALLOWED_ORIGINS:-}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-notifications@swiftdrop.com}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8087/actuator/health"]
+
+  ai-service:
+    image: swiftdrop-ai-service:${DOCKER_IMAGE_TAG:-local}
+    build: ./backend/ai-service
+    restart: unless-stopped
+    mem_limit: 512m
+    networks: [swiftdrop-app]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      PARCEL_SERVICE_URL: http://parcel-service:8082
+      PRICING_SERVICE_URL: http://pricing-service:8086
+      SWIFTDROP_GATEWAY_URL: http://api-gateway:8080
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8088/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  api-gateway:
+    <<: *java-service
+    image: swiftdrop-api-gateway:${DOCKER_IMAGE_TAG:-local}
+    environment:
+      <<: *common-env
+      FRONTEND_ORIGIN: http://localhost:${DOCKER_FRONTEND_PORT:-3000}
+      AI_SERVICE_URL: http://ai-service:8088
+    ports:
+      - "127.0.0.1:${DOCKER_GATEWAY_PORT:-8080}:8080"
+    healthcheck:
+      <<: *health
+      start_period: 60s
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/actuator/health"]
+
+  frontend:
+    image: swiftdrop-frontend:${DOCKER_IMAGE_TAG:-local}
+    restart: unless-stopped
+    networks: [swiftdrop-app]
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DOCKER_FRONTEND_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  swiftdrop-app:
+
+volumes:
+  rabbitmq-data:

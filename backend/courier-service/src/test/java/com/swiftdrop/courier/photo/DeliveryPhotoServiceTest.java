@@ -72,4 +72,12 @@ class DeliveryPhotoServiceTest {
         photos.removeUnused();
         verify(storage).delete("proofs/p/old.png");verify(uploads).delete(stale);
     }
+    @Test void cleanupLeavesRecordsAloneWhenPhotoStorageIsNotConfigured() {
+        // The storage PhotoStorageConfig chooses when no bucket is set.
+        var unconfigured=new PhotoStorageConfig().photoStorage("",null,null,null);
+        assertThat(unconfigured).isInstanceOf(UnconfiguredPhotoStorage.class);
+        var withoutStorage=new DeliveryPhotoService(unconfigured,uploads);
+        withoutStorage.removeUnused();
+        verifyNoInteractions(uploads);
+    }
 }

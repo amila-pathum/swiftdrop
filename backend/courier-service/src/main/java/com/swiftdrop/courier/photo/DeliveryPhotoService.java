@@ -92,6 +92,9 @@ public class DeliveryPhotoService {
     /** Photos that were uploaded but never attached to an update are deleted after a day. */
     @Scheduled(fixedDelayString="${swiftdrop.photos.cleanup-interval:PT1H}",initialDelayString="PT5M")
     public void removeUnused() {
+        // Without photo storage (no bucket configured) the files cannot be deleted,
+        // so keep the records: removing them would leave the files orphaned.
+        if(storage instanceof UnconfiguredPhotoStorage)return;
         for(var upload:uploads.findTop100ByUsedAtIsNullAndCreatedAtBefore(Instant.now().minus(UNUSED_LIFETIME))) {
             try{discard(upload);}catch(RuntimeException e){log.warn("Could not remove unused delivery photo {}",upload.photoKey,e);return;}
         }

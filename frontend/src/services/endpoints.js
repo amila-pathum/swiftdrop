@@ -79,10 +79,9 @@ export const ENDPOINTS = Object.freeze({
   forgotPassword: {
     method: 'POST',
     path: '/api/auth/password-reset/request',
-    available: false,
-    // NOT AVAILABLE YET: the endpoint exists but answers 501 until SwiftDrop
-    // has email delivery. Then: body { email } -> 202 whether or not the email
-    // is registered. Until then an administrator issues reset links.
+    available: true,
+    // Body: { email } -> 202 whether or not the email is registered.
+    // Returns 501 if the backend email-delivery integration is not configured.
   },
   confirmPasswordReset: {
     method: 'POST',
