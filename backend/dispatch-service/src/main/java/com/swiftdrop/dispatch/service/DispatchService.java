@@ -168,6 +168,15 @@ public class DispatchService {
         return result;
     }
 
+    /** Looks up the courier only after Parcel Service verifies merchant access. */
+    @Transactional(readOnly = true)
+    public String merchantCourierName(UUID parcelId) {
+        if (!dataClient.canReadMerchantParcel(parcelId)) {
+            throw new DispatchException(HttpStatus.NOT_FOUND, "Parcel not found");
+        }
+        return repository.merchantCourierName(parcelId).orElse(null);
+    }
+
     /** Moves an ACTIVE assignment to another courier before pickup. */
     @Transactional
     public AssignmentResult reassign(UUID parcelId, Long courierId, String reassignedBy) {

@@ -2,8 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MerchantOrdersPage from './MerchantOrdersPage'
+import { dispatchService } from '../../services/dispatchService'
 import { parcelService } from '../../services/parcelService'
 import { merchantService } from '../../services/merchantService'
+
+vi.mock('../../services/dispatchService', () => ({
+  dispatchService: { getMerchantCourier: vi.fn() },
+}))
 
 vi.mock('../../services/parcelService', () => ({
   parcelService: {
@@ -60,6 +65,7 @@ const firstPage = {
 describe('MerchantOrdersPage', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    dispatchService.getMerchantCourier.mockResolvedValue({ name: null })
     merchantService.getMyMerchant.mockResolvedValue({
       businessName: 'UrbanNest Commerce',
       phone: '+94 77 880 3311',
@@ -74,6 +80,18 @@ describe('MerchantOrdersPage', () => {
         note: 'Parcel dispatched from hub',
       },
     ])
+  })
+
+  it('shows the courier assigned to the selected parcel', async () => {
+    parcelService.getMerchantParcels.mockResolvedValue(firstPage)
+    dispatchService.getMerchantCourier.mockResolvedValue({ name: 'Thilina' })
+    render(
+      <MemoryRouter initialEntries={['/merchant/orders?tracking=SDMERCHANT001']}>
+        <MerchantOrdersPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('Thilina')).toBeInTheDocument()
+    expect(dispatchService.getMerchantCourier).toHaveBeenCalledWith('parcel-1', expect.any(AbortSignal))
   })
 
   it('loads authenticated merchant orders without sample fallback data', async () => {

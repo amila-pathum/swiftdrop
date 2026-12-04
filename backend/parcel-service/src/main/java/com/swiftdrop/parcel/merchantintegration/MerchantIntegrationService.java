@@ -1,7 +1,9 @@
 package com.swiftdrop.parcel.merchantintegration;
 
 import com.swiftdrop.parcel.repository.ParcelRepository;
+import com.swiftdrop.parcel.event.ParcelEventOutbox;
 import com.swiftdrop.parcel.service.ParcelCreationService;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,17 +19,16 @@ public class MerchantIntegrationService {
     private final ParcelCreationService creation;
     private final ParcelRepository parcels;
     private final ObjectMapper mapper;
+    private final ParcelEventOutbox outbox;
     public MerchantIntegrationService(JdbcTemplate jdbc, ParcelCreationService creation,
-            ParcelRepository parcels, ObjectMapper mapper) {
+            ParcelRepository parcels, ObjectMapper mapper, ParcelEventOutbox outbox) {
         this.jdbc = jdbc; this.creation = creation; this.parcels = parcels; this.mapper = mapper;
+        this.outbox = outbox;
     }
 
     @Transactional
     public Order create(long userId, String token, Request request) {
-        String hash;
-        try { hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                .digest(mapper.writeValueAsBytes(request))); }
-        catch (java.security.NoSuchAlgorithmException exception) { throw new IllegalStateException(exception); }
+        String hash = hash(request);
         // A concurrent INSERT waits for the first transaction; failures roll the reservation back.
         int inserted = jdbc.update("""
                 INSERT INTO merchant_order_idempotency(merchant_user_id,merchant_order_reference,request_hash)
@@ -38,15 +39,43 @@ public class MerchantIntegrationService {
                     SELECT request_hash FROM merchant_order_idempotency
                     WHERE merchant_user_id=? AND merchant_order_reference=?
                     """, String.class, userId, request.merchantOrderReference());
-            if (!hash.equals(saved)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Reference already used with different details");
-            return find(userId, request.merchantOrderReference());
+            // The original merchant payload hash already covered pickup contact values.
+            boolean legacyMatch = request.pickupContact() != null && hash(new Request(
+                    request.merchantOrderReference(), request.sourceRequestHash(), request.parcel(), null)).equals(saved);
+            if (!hash.equals(saved) && !legacyMatch) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Reference already used with different details");
+            }
+            var order = find(userId, request.merchantOrderReference());
+            if (legacyMatch) savePickupContact(order.parcelId(), request.pickupContact());
+            return order;
         }
         var created = creation.createMerchantIntegrationParcel(request.parcel(), userId, token, request.merchantOrderReference());
         jdbc.update("""
                 UPDATE merchant_order_idempotency SET parcel_id=?
                 WHERE merchant_user_id=? AND merchant_order_reference=?
                 """, created.id(), userId, request.merchantOrderReference());
+        savePickupContact(created.id(), request.pickupContact());
         return find(userId, request.merchantOrderReference());
+    }
+
+    private String hash(Request request) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(mapper.writeValueAsBytes(request)));
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private void savePickupContact(UUID parcelId, PickupContact contact) {
+        if (contact == null) return;
+        var parcel = parcels.findForStatusUpdateById(parcelId).orElseThrow();
+        if (parcel.getPickupContactName() != null) return;
+        parcel.setPickupContactName(contact.name().trim());
+        parcel.setPickupContactPhone(contact.phone().trim());
+        if (parcel.getAssignedCourierId() != null || parcel.getLegacyAssignedCourierUuid() != null) {
+            outbox.enqueueDeliverySnapshot(parcel, Instant.now());
+        }
     }
 
     @Transactional(readOnly=true)

@@ -77,6 +77,8 @@ class MerchantOrderHttpClientTest {
         assertEquals("42",requestedUser);assertEquals(SERVICE,serviceToken);assertTrue(authorization.startsWith("Bearer "));
         assertEquals("SD-100",result.trackingNumber());assertEquals("IN_TRANSIT",result.status());assertNotNull(result.parcel());
         assertEquals("Colombo",parcelRequest.get("parcel").get("pickupCity").asText());
+        assertEquals("Demo",parcelRequest.get("pickupContact").get("name").asText());
+        assertEquals("0771234567",parcelRequest.get("pickupContact").get("phone").asText());
         assertEquals("MEDIUM",parcelRequest.get("parcel").get("size").asText());
         assertEquals(64,parcelRequest.get("sourceRequestHash").asText().length());
         assertTrue(client.idempotentCreation());

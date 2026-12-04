@@ -74,6 +74,15 @@ public class DispatchRepository {
             """, Map.of("parcelId", parcelId), DispatchRepository::mapActive).stream().findFirst();
     }
 
+    public Optional<String> merchantCourierName(UUID parcelId) {
+        return jdbc.query("""
+            SELECT courier_name FROM dispatch_assignments
+             WHERE parcel_id = :parcelId AND state IN ('ACTIVE', 'COMPLETED')
+             ORDER BY assigned_at DESC, assignment_id DESC LIMIT 1
+            """, Map.of("parcelId", parcelId), (rs, row) -> rs.getString("courier_name"))
+            .stream().findFirst();
+    }
+
     /** Active assignment count per courier profile id. */
     public Map<Long, Long> activeAssignmentCounts() {
         Map<Long, Long> counts = new LinkedHashMap<>();

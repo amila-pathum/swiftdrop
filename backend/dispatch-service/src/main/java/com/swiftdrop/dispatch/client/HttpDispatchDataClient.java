@@ -81,6 +81,19 @@ public class HttpDispatchDataClient implements DispatchDataClient {
     }
 
     @Override
+    public boolean canReadMerchantParcel(UUID parcelId) {
+        try {
+            parcels.get().uri("/api/parcels/{parcelId}", parcelId)
+                .retrieve().toBodilessEntity();
+            return true;
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Forbidden exception) {
+            return false;
+        } catch (RestClientException exception) {
+            throw unavailable("Parcel service is unavailable", exception);
+        }
+    }
+
+    @Override
     public List<CourierData> couriers() {
         List<CourierData> all = new ArrayList<>();
         try {

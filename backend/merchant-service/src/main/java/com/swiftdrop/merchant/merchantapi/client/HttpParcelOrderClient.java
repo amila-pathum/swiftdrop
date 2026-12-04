@@ -57,7 +57,8 @@ public class HttpParcelOrderClient implements ParcelOrderClient {
         catch (java.security.NoSuchAlgorithmException exception) { throw new IllegalStateException(exception); }
         try {
             var response = client.post().uri(PATH).headers(headers -> headers.setBearerAuth(bearer))
-                    .body(new IntegrationPayload(order.merchantOrderReference(), hash, details))
+                    .body(new IntegrationPayload(order.merchantOrderReference(), hash, details,
+                            new PickupContact(order.pickup().name(), order.pickup().phone())))
                     .retrieve().toEntity(DownstreamOrder.class);
             if (!response.getStatusCode().is2xxSuccessful()) throw unavailable();
             return convert(response.getBody(), order.merchantOrderReference());
@@ -112,7 +113,9 @@ public class HttpParcelOrderClient implements ParcelOrderClient {
             java.util.UUID parcelId, java.math.BigDecimal charge, java.time.Instant createdAt,
             java.math.BigDecimal weightKg, String size, String serviceType) { }
     private record DownstreamPage(List<DownstreamOrder> items, long total, int page, int size) { }
-    private record IntegrationPayload(String merchantOrderReference, String sourceRequestHash, Map<String,Object> parcel) {
+    private record PickupContact(String name, String phone) { }
+    private record IntegrationPayload(String merchantOrderReference, String sourceRequestHash, Map<String,Object> parcel,
+                                      PickupContact pickupContact) {
         @Override public String toString() { return "IntegrationPayload[merchantOrderReference=" + merchantOrderReference + "]"; }
     }
 }

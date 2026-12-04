@@ -24,7 +24,8 @@ public record ParcelDetailsResponse(
     Long merchantId,
     String merchantOrderReference,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    boolean courierAssigned
 ) {
     public static ParcelDetailsResponse from(Parcel parcel) {
         return new ParcelDetailsResponse(
@@ -43,7 +44,8 @@ public record ParcelDetailsResponse(
             parcel.getMerchantId(),
             parcel.getMerchantOrderReference(),
             parcel.getCreatedAt(),
-            parcel.getUpdatedAt()
+            parcel.getUpdatedAt(),
+            parcel.getAssignedCourierId() != null || parcel.getLegacyAssignedCourierUuid() != null
         );
     }
 }
