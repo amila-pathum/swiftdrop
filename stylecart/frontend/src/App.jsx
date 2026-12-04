@@ -10,7 +10,43 @@ const date=value=>new Date(value).toLocaleDateString('en-GB',{day:'numeric',mont
 const statusName=value=>({NOT_BOOKED:'Awaiting booking',BOOKED:'Shipment booked',NEEDS_REVIEW:'Booking needs review',SUBMITTING:'Booking shipment',CREATED:'Delivery created',PICKED_UP:'Picked up',IN_TRANSIT:'In transit',OUT_FOR_DELIVERY:'Out for delivery',DELIVERED:'Delivered',FAILED:'Delivery failed',CANCELLED:'Cancelled'})[value]||value?.replaceAll('_',' ')||'Order received'
 const Badge=({value})=><span className={`badge ${value||''}`}>{statusName(value)}</span>
 const Icon=({name,...props})=><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>{({bag:<><path d="M5 7h14l1 14H4L5 7Z"/><path d="M8 8V6a4 4 0 0 1 8 0v2"/></>,user:<><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></>,arrow:<><path d="M4 12h16m-6-6 6 6-6 6"/></>,box:<><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v10l9 5 9-5V8M12 13v10M7 5.5l10 5"/></>,check:<path d="m5 12 4 4L19 6"/>,close:<path d="m6 6 12 12M6 18 18 6"/>,truck:<><path d="M2 6h12v12H2zM14 10h4l4 5v3h-8"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></>,shield:<><path d="m12 2 8 3v6c0 6-8 11-8 11S4 17 4 11V5l8-3Z"/><path d="m8 11 3 3 5-5"/></>})[name]}</svg>
-function useData(path,revision=0){const [data,setData]=useState(),[error,setError]=useState(''),previous=useRef();useEffect(()=>{let alive=true;setError('');if(previous.current!==path){previous.current=path;setData(undefined)}if(!path)return;api(path).then(value=>{if(alive)setData(value)}).catch(e=>{if(alive)setError(e.message)});return()=>{alive=false}},[path,revision]);return {data,error}}
+function useData(path, revision = 0) {
+  const [data, setData] = useState()
+  const [error, setError] = useState('')
+  const previous = useRef()
+  useEffect(() => {
+    let alive = true
+    let timer
+    setError('')
+    if (previous.current !== path) {
+      previous.current = path
+      setData(undefined)
+    }
+    if (!path) return
+    const orderDetail = /^\/api\/(admin|customer)\/orders\/[^/]+$/.test(path)
+    const orderList = path === '/api/admin/orders' || path === '/api/customer/orders'
+    const shipmentInProgress = order => Boolean(order?.trackingNumber)
+      && !['DELIVERED', 'CANCELLED'].includes(order.deliveryStatus)
+    async function load() {
+      let refresh = false
+      try {
+        const value = await api(path)
+        if (!alive) return
+        setData(value)
+        setError('')
+        refresh = (orderDetail && shipmentInProgress(value))
+          || (orderList && Array.isArray(value) && value.some(shipmentInProgress))
+      } catch (error) {
+        if (alive) setError(error.message)
+        refresh = (orderDetail || orderList) && ![401, 403, 404].includes(error.status)
+      }
+      if (alive && refresh) timer = setTimeout(load, 15000)
+    }
+    load()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [path, revision])
+  return { data, error }
+}
 function Message({children}){return children?<p className="error" role="alert">{children}</p>:null}
 function Loading(){return <div className="loading"><span className="spinner"/>A little style is on its way…</div>}
 function Field({label,children,...props}){return <label className="field"><span>{label}</span>{children||<input {...props}/>}</label>}

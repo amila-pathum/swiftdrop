@@ -13,6 +13,9 @@ function queryString(params) {
 
 // Courier ids are courier-service profile ids (numbers).
 export const dispatchService = {
+  getMerchantCourier: (id, signal) =>
+    request(`/api/dispatch/parcels/${encodeURIComponent(id)}/merchant-courier`, { auth: true, signal }),
+
   getUnassigned: (params = {}) =>
     request(`/api/dispatch/parcels/unassigned${queryString(params)}`, { auth: true }),
 

@@ -44,9 +44,13 @@ public class MerchantIntegrationController {
     }
     public record Request(@NotBlank @Size(max=100) String merchantOrderReference,
             @NotBlank @Pattern(regexp="[a-f0-9]{64}") String sourceRequestHash,
-            @NotNull @Valid CreateParcelRequest parcel) {
+            @NotNull @Valid CreateParcelRequest parcel,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            @Valid PickupContact pickupContact) {
         @Override public String toString() { return "Request[merchantOrderReference=" + merchantOrderReference + "]"; }
     }
+    public record PickupContact(@NotBlank @Size(max=150) String name,
+            @NotBlank @Size(max=30) String phone) { }
     public record Order(String merchantOrderReference, String trackingNumber, String status,
             UUID parcelId, BigDecimal charge, Instant createdAt, BigDecimal weightKg, String size, String serviceType) { }
     public record Page(java.util.List<Order> items, long total, int page, int size) { }

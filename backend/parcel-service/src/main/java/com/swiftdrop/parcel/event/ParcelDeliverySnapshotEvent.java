@@ -22,5 +22,7 @@ public record ParcelDeliverySnapshotEvent(
     String receiverPhone,
     BigDecimal weight,
     String size,
-    Long merchantUserId
+    Long merchantUserId,
+    String pickupContactName,
+    String pickupContactPhone
 ) { }

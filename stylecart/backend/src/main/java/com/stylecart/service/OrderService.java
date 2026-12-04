@@ -43,5 +43,10 @@ public class OrderService {
     public record ItemView(String productId,String name,String image,String size,String color,int quantity,BigDecimal unitPrice){}
     public record Timeline(UUID eventId,String status,Instant occurredAt){}
     public record OrderView(UUID id,String reference,Long customerId,String receiverName,String phone,String address,String city,String postalCode,BigDecimal subtotal,BigDecimal shippingCharge,String shipmentState,
-        String trackingNumber,String deliveryStatus,String error,Instant createdAt,boolean requestFrozen,List<ItemView> items,List<Timeline> timeline){}
+        String trackingNumber,String deliveryStatus,String error,Instant createdAt,boolean requestFrozen,List<ItemView> items,List<Timeline> timeline){
+        public OrderView withTracking(String status, List<Timeline> history) {
+            return new OrderView(id,reference,customerId,receiverName,phone,address,city,postalCode,subtotal,shippingCharge,
+                shipmentState,trackingNumber,status,error,createdAt,requestFrozen,items,history);
+        }
+    }
 }

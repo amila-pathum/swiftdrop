@@ -68,6 +68,14 @@ public class DispatchController {
         return dispatch.couriers();
     }
 
+    @GetMapping("/parcels/{parcelId}/merchant-courier")
+    @PreAuthorize("hasRole('MERCHANT')")
+    public MerchantCourier merchantCourier(@PathVariable UUID parcelId) {
+        return new MerchantCourier(dispatch.merchantCourierName(parcelId));
+    }
+
+    public record MerchantCourier(String name) { }
+
     @GetMapping("/assignments")
     public PageResult<AssignmentRow> assignments(
             @RequestParam(required = false) String state,

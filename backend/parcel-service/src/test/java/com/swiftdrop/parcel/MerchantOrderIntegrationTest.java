@@ -4,6 +4,7 @@ import com.swiftdrop.parcel.client.PricingClient;
 import com.swiftdrop.parcel.merchantintegration.*;
 import com.swiftdrop.parcel.repository.ParcelRepository;
 import java.math.BigDecimal;
+import java.util.UUID;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,7 @@ class MerchantOrderIntegrationTest {
     @Autowired ParcelRepository parcels;
     @Autowired ObjectMapper mapper;
     @Autowired MerchantIntegrationService service;
+    @Autowired com.swiftdrop.parcel.service.ParcelService parcelService;
     @MockitoBean PricingClient pricing;
     static final String PATH="/api/parcels/merchant/integration/orders";
     static final String BODY="""
@@ -70,6 +72,30 @@ class MerchantOrderIntegrationTest {
         mvc.perform(get(PATH).with(merchant("99"))).andExpect(jsonPath("$.total").value(0));
         var second=mapper.readTree(create("99",BODY));
         assertNotEquals(first.get("parcelId"),second.get("parcelId")); assertEquals(2,parcels.count());
+    }
+
+    @Test void pickupContactReachesTheCourierSnapshotForNewBookingsAndLegacyRetries() throws Exception {
+        String withContact = BODY.replace("\"parcel\":", """
+            "pickupContact":{"name":"Style Cart","phone":"0771234567"},"parcel":
+            """);
+        var legacyBooking = mapper.readTree(create("42", BODY));
+        UUID legacyId = UUID.fromString(legacyBooking.get("parcelId").asText());
+        parcelService.assignCourier(legacyId, 70L);
+        assertEquals(legacyBooking.get("parcelId"), mapper.readTree(create("42", withContact)).get("parcelId"));
+        var newBooking = mapper.readTree(create("42", withContact.replace("SHOP-100", "SHOP-101")));
+        UUID newId = UUID.fromString(newBooking.get("parcelId").asText());
+        parcelService.assignCourier(newId, 70L);
+
+        for (UUID id : java.util.List.of(legacyId, newId)) {
+            var payload = mapper.readTree(jdbc.queryForObject("""
+                SELECT payload FROM parcel_event_outbox
+                WHERE parcel_id = ? AND routing_key = 'parcel.delivery-snapshot.v1'
+                ORDER BY occurred_at DESC LIMIT 1
+                """, String.class, id));
+            assertEquals("Style Cart", payload.get("pickupContactName").asText());
+            assertEquals("0771234567", payload.get("pickupContactPhone").asText());
+        }
+        assertEquals(2, parcels.count());
     }
     @Test void changedDetailsCannotReuseAReference() throws Exception {
         create("42",BODY);

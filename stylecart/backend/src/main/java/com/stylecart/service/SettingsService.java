@@ -34,9 +34,16 @@ public class SettingsService {
     }
     @Transactional public void failures(String mode){if(!Set.of("NORMAL","NEXT_TWO","ALWAYS").contains(mode))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var s=settings.lock().orElseThrow();s.failureMode=mode;s.failuresRemaining=mode.equals("NEXT_TWO")?2:0;events.publishEvent(new LiveUpdates.Changed(null,null));}
+    @Transactional(readOnly=true) public String trackingGateway(){
+        return approvedGateway(settings.findById(1L).orElseThrow().gatewayUrl);
+    }
     @Transactional(readOnly=true) public Credentials credentials(){var s=settings.findById(1L).orElseThrow();
-        if(!allowed.contains(origin(s.gatewayUrl)))throw new ResponseStatusException(HttpStatus.CONFLICT,"Configure an approved gateway first.");
-        return new Credentials(s.gatewayUrl,secrets.decrypt(s.apiKeyCipher));}
+        return new Credentials(approvedGateway(s.gatewayUrl),secrets.decrypt(s.apiKeyCipher));}
+    private String approvedGateway(String gateway){
+        String approved = origin(gateway);
+        if(!allowed.contains(approved))throw new ResponseStatusException(HttpStatus.CONFLICT,"Configure an approved gateway first.");
+        return approved;
+    }
     public static String limit(String value,int max){if(value==null)return "";if(value.trim().length()>max)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"A setting is too long.");return value.trim();}
     public record View(String gatewayUrl,boolean apiKeyConfigured,boolean signingSecretConfigured,String webhookUrl,String pickupName,String pickupPhone,String pickupAddress,String pickupCity,String pickupPostal,String failureMode,int failuresRemaining){}
     public record Update(String gatewayUrl,String apiKey,String signingSecret,String pickupName,String pickupPhone,String pickupAddress,String pickupCity,String pickupPostal){@Override public String toString(){return "SettingsUpdate[REDACTED]";}}

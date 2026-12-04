@@ -70,7 +70,9 @@ public class ParcelEventOutbox {
             parcel.getReceiverPhone(),
             parcel.getWeight(),
             parcel.getSize(),
-            parcel.getMerchantId()
+            parcel.getMerchantId(),
+            parcel.getPickupContactName(),
+            parcel.getPickupContactPhone()
         );
         insert(eventId, parcel.getId(), DELIVERY_SNAPSHOT_ROUTING_KEY, event, occurredAt);
         return eventId;

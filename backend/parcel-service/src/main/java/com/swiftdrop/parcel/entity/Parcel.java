@@ -32,6 +32,12 @@ public class Parcel {
     @Column(name = "pickup_address", nullable = false, columnDefinition = "text")
     private String pickupAddress;
 
+    @Column(name = "pickup_contact_name", length = 150)
+    private String pickupContactName;
+
+    @Column(name = "pickup_contact_phone", length = 30)
+    private String pickupContactPhone;
+
     @Column(name = "delivery_address", nullable = false, columnDefinition = "text")
     private String deliveryAddress;
 
@@ -103,6 +109,10 @@ public class Parcel {
 
     public String getPickupAddress() { return pickupAddress; }
     public void setPickupAddress(String pickupAddress) { this.pickupAddress = pickupAddress; }
+    public String getPickupContactName() { return pickupContactName; }
+    public void setPickupContactName(String pickupContactName) { this.pickupContactName = pickupContactName; }
+    public String getPickupContactPhone() { return pickupContactPhone; }
+    public void setPickupContactPhone(String pickupContactPhone) { this.pickupContactPhone = pickupContactPhone; }
 
     public String getDeliveryAddress() { return deliveryAddress; }
     public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }

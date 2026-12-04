@@ -16,6 +16,8 @@ public interface DispatchDataClient {
 
     Optional<ParcelRow> findParcel(UUID parcelId);
 
+    boolean canReadMerchantParcel(UUID parcelId);
+
     /** Every active courier profile, whatever its availability. */
     List<CourierData> couriers();
 

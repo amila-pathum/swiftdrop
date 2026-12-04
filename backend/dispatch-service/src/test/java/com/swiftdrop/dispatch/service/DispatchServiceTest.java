@@ -47,6 +47,14 @@ class DispatchServiceTest {
     private final DispatchService service = new DispatchService(repository, events, dataClient);
     private final UUID parcelId = UUID.randomUUID();
 
+    @Test
+    void merchantCannotReadAssignmentForAnInaccessibleParcel() {
+        when(dataClient.canReadMerchantParcel(parcelId)).thenReturn(false);
+
+        assertStatus(() -> service.merchantCourierName(parcelId), HttpStatus.NOT_FOUND);
+        verify(repository, never()).merchantCourierName(parcelId);
+    }
+
     // ------------------------------------------------------------ assign
 
     @Test

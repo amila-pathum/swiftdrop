@@ -5,7 +5,7 @@ export default function OrderTimeline({ order, statusName }) {
     {order.trackingNumber && !hasCreatedEvent && <li>
       <span/><div><strong>Delivery created</strong><small>Shipment confirmed by SwiftDrop</small></div>
     </li>}
-    {order.timeline.map(event => <li key={event.eventId}>
+    {order.timeline.map(event => <li key={event.eventId ?? `${event.status}-${event.occurredAt}`}>
       <span/><div><strong>{statusName(event.status)}</strong><small>{new Date(event.occurredAt).toLocaleString()}</small></div>
     </li>)}
   </ul>

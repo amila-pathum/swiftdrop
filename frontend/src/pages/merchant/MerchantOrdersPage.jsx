@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import LoadingSpinner from '../../components/LoadingSpinner'
+import { dispatchService } from '../../services/dispatchService'
 import { parcelService } from '../../services/parcelService'
 import { merchantService } from '../../services/merchantService'
 
@@ -126,6 +127,20 @@ export default function MerchantOrdersPage() {
 
   // Selected Order for Details View (Figma Image 2)
   const [selectedOrder, setSelectedOrder] = useState(location.state?.selectedOrder || null)
+  const [courier, setCourier] = useState(null)
+  const selectedParcelId = selectedOrder?.id
+  const selectedStatus = selectedOrder?.status
+
+  useEffect(() => {
+    if (!selectedParcelId) return
+    const controller = new AbortController()
+    dispatchService.getMerchantCourier(selectedParcelId, controller.signal)
+      .then(({ name }) => {
+        if (!controller.signal.aborted) setCourier({ id: selectedParcelId, status: selectedStatus, name })
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [selectedParcelId, selectedStatus])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyEvents, setHistoryEvents] = useState([])
   const [merchantProfile, setMerchantProfile] = useState(null)
@@ -252,6 +267,7 @@ export default function MerchantOrdersPage() {
   // ORDER DETAILS SCREEN 
 
   if (selectedOrder) {
+    const currentCourier = courier && courier.id === selectedParcelId && courier.status === selectedStatus ? courier : null
     const orderRef = getOrderRef(selectedOrder)
     const bookingDate = formatDateTime(selectedOrder.createdAt)
     const lastUpdate = formatDateTime(selectedOrder.updatedAt || selectedOrder.createdAt)
@@ -375,7 +391,10 @@ export default function MerchantOrdersPage() {
                 </div>
                 <div className="kv-row">
                   <span className="kv-label">Courier</span>
-                  <span className="kv-value">Not yet assigned</span>
+                  <span className="kv-value">
+                    {currentCourier ? (currentCourier.name || 'Not yet assigned')
+                      : selectedOrder.courierAssigned === true ? 'Assigned' : '—'}
+                  </span>
                 </div>
                 <div className="kv-row">
                   <span className="kv-label">Source</span>
