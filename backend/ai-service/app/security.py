@@ -9,6 +9,7 @@ from fastapi import Header, HTTPException
 
 from app.agent.tools import DASHBOARD_ROLES
 
+
 @dataclass(frozen=True)
 class AuthenticatedUser:
     user_id: int
