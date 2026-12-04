@@ -81,7 +81,7 @@ class RdsProfileStartupTest {
     }
 
     /**
-     * Verify Flyway creates the three merchant migrations
+     * Verify Flyway applies all merchant migrations
      * in the public schema only.
      */
     @Test
@@ -112,7 +112,8 @@ class RdsProfileStartupTest {
                         "2:SQL",
                         "3:SQL",
                         "4:SQL",
-                        "5:SQL"
+                        "5:SQL",
+                        "6:SQL"
                 );
 
         assertThat(jdbc.queryForList(

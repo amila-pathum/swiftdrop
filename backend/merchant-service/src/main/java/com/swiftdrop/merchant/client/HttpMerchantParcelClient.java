@@ -26,7 +26,7 @@ public class HttpMerchantParcelClient implements MerchantParcelClient {
 
     public HttpMerchantParcelClient(
             org.springframework.beans.factory.ObjectProvider<RestClient.Builder> builderProvider,
-            @Value("${swiftdrop.parcel.base-url:http://localhost:8082}") String parcelBaseUrl
+            @Value("${PARCEL_SERVICE_URL:http://localhost:8082}") String parcelBaseUrl
     ) {
         RestClient.Builder builder = builderProvider.getIfAvailable(RestClient::builder);
         this.restClient = builder.clone()
@@ -44,19 +44,10 @@ public class HttpMerchantParcelClient implements MerchantParcelClient {
     @Override
     public List<MerchantParcelDto> getParcelsByMerchant(Long userId, Long merchantId) {
         try {
-            Map<String, Object> pageResponse = null;
-            try {
-                pageResponse = restClient.get()
-                        .uri("/api/parcels/merchant?page=0&size=50")
-                        .retrieve()
-                        .body(new ParameterizedTypeReference<>() {});
-            } catch (RestClientException ex) {
-                log.debug("GET /api/parcels/merchant failed, trying /api/parcels/my fallback: {}", ex.getMessage());
-                pageResponse = restClient.get()
-                        .uri("/api/parcels/my?page=0&size=50")
-                        .retrieve()
-                        .body(new ParameterizedTypeReference<>() {});
-            }
+            Map<String, Object> pageResponse = restClient.get()
+                    .uri("/api/parcels/merchant?page=0&size=50")
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
 
             if (pageResponse != null && pageResponse.containsKey("content")) {
                 Object content = pageResponse.get("content");
@@ -66,10 +57,10 @@ public class HttpMerchantParcelClient implements MerchantParcelClient {
             }
             return Collections.emptyList();
         } catch (RestClientException ex) {
-            log.debug("Parcel service returned error or is unavailable: {}", ex.getMessage());
+            log.warn("Parcel service returned error or is unavailable for merchant user {}: {}", userId, ex.getMessage());
             return Collections.emptyList();
         } catch (Exception ex) {
-            log.warn("Failed to retrieve merchant parcels: {}", ex.getMessage());
+            log.warn("Failed to retrieve parcels for merchant user {}: {}", userId, ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -106,7 +97,7 @@ public class HttpMerchantParcelClient implements MerchantParcelClient {
             }
             return list;
         } catch (RestClientException ex) {
-            log.debug("Unable to fetch parcel history: {}", ex.getMessage());
+            log.warn("Unable to fetch parcel history for parcel {}: {}", parcelId, ex.getMessage());
             return Collections.emptyList();
         }
     }
