@@ -2,7 +2,7 @@
 
 SwiftDrop is a university courier and delivery management system built as a set of microservices. Customers and merchants book and track deliveries, dispatchers assign them to couriers, and couriers report delivery progress.
 
-Authentication is complete: email/password and Google sign-in, JWT, role-based access, the API Gateway and the frontend authentication screens. The other services are skeletons that start, connect to their own database, verify JWTs and report health, ready for their teams to build on.
+SwiftDrop supports email/password and Google sign-in, JWTs and role-based access through the API Gateway. Each signed-in workspace includes an AI assistant for delivery questions and help using the site.
 
 ## Technology stack
 
@@ -10,6 +10,7 @@ Authentication is complete: email/password and Google sign-in, JWT, role-based a
 |---|---|
 | Frontend | React 19, Vite, React Router, Vitest and Testing Library, ESLint |
 | Backend services | Java 21, Spring Boot 4.1, Spring Web MVC, Spring Data JPA, Flyway, Maven (wrapper per service) |
+| AI Assistant | Python 3.12+, FastAPI, Google Gemini |
 | API Gateway | Spring Cloud Gateway (WebFlux) |
 | Security | Spring Security; JWT (HMAC) issued by the Identity Service and verified by every service; Google OpenID Connect with PKCE |
 | Data | PostgreSQL 18, one database per service |
@@ -24,6 +25,7 @@ swiftdrop/
 ├── frontend/                 React application for every role
 ├── backend/
 │   ├── api-gateway/          single entry point for the frontend
+│   ├── ai-service/           role-aware delivery assistant
 │   ├── identity-service/     authentication, users, roles; issues JWTs
 │   ├── parcel-service/
 │   ├── merchant-service/
@@ -54,13 +56,14 @@ Browser -> frontend (:3000)
                              --> Courier (:8084)   --> courier_db
                              --> Dispatch (:8085)  --> dispatch_db
                              --> Pricing (:8086)   --> pricing_db
+                             --> AI Assistant (:8088)
                                  Notification (:8087, internal) --> notification_db
 
          Services publish and consume events through RabbitMQ (:5672).
 ```
 
-- Every service is an independent Maven project with its own wrapper, build and tests. There is no shared Java module.
-- Every service owns one database and connects with its own database user, which cannot connect to any other service's database.
+- Each Java service is an independent Maven project with its own wrapper, build and tests.
+- Each service that stores domain data owns its database and connects with its own database user.
 
 ## Services, ownership and databases
 
@@ -74,18 +77,43 @@ Browser -> frontend (:3000)
 | Dispatch | Courier assignment, dispatch management, delivery zones | 8085 | `dispatch_db` (`dispatch_service`) | `/api/dispatch/**` |
 | Pricing | Pricing rules, zone-based pricing, delivery cost calculation | 8086 | `pricing_db` (`pricing_service`) | `/api/pricing/**` |
 | Notification | Email notifications, parcel status notifications, merchant webhook delivery and retries | 8087 | `notification_db` (`notification_service`) | none: internal only |
+| AI Assistant | Website guidance, parcel tracking, delivery quotes and role-specific dashboard lookups | 8088 | none | `/api/ai/chat` |
 
 If a feature seems to belong to two services, it belongs to the service that owns the data it changes. Agree on it in `contracts/` before building it.
 
-Every service exposes `GET /actuator/health` on its own port, without a token and without details. A service with a database reports `UP` only when its database is reachable. The Gateway's health covers only the Gateway itself, not the services behind it. No other actuator endpoint is exposed.
+Spring Boot services expose `GET /actuator/health` on their own ports. The AI Assistant exposes `GET /health` on port 8088. A service with a database reports `UP` only when its database is reachable. The Gateway's health covers only the Gateway itself, not the services behind it. No other actuator endpoint is exposed.
+
+### AI Assistant
+
+Open **Ask assistant** in the lower-right corner of any active role's workspace. All five roles can ask how to use their pages, track a parcel by number or estimate a delivery fee. For a quote, the assistant asks for any missing pickup city, delivery city, weight, service type or parcel size.
+
+| Role | Example question |
+|---|---|
+| Customer | “How do I cancel a delivery I booked?” |
+| Merchant | “What are my five most recent orders?” |
+| Courier | “Which deliveries are assigned to me today?” |
+| Dispatcher | “Which parcels in Kandy are waiting for a courier?” |
+| Admin | “How many merchant and courier applications are pending?” |
+
+The frontend sends the message and recent conversation to `POST /api/ai/chat` through the Gateway. The AI service verifies the user's JWT and offers Gemini only the tools permitted for that role. Tracking and quotes come directly from Parcel and Pricing. Dashboard lookups go through the Gateway with the user's token. For actions such as cancelling a delivery or assigning a courier, the assistant guides the user to the relevant screen.
+
+For local development, set `GEMINI_API_KEY` and the same `JWT_SECRET` used by Identity in the repository root's `.env`. Start the AI service in a separate terminal from the repository root using Python 3.12 or later.
+
+```sh
+cd backend/ai-service
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m uvicorn app.main:app --env-file ../../.env --port 8088
+```
 
 ## How services communicate
 
 | From | To | How |
 |---|---|---|
 | Browser | API Gateway only | HTTPS/HTTP with the user's JWT |
-| API Gateway | Identity, Parcel, Merchant, Courier, Dispatch, Pricing | Forwards each path prefix unchanged |
-| Any service | Another service's REST API | Direct to that service's port (not through the Gateway), forwarding the caller's `Authorization` header |
+| API Gateway | Identity, Parcel, Merchant, Courier, Dispatch, Pricing, AI Assistant | Forwards each path prefix unchanged |
+| AI Assistant | Dashboard APIs | Through the Gateway, forwarding the caller's `Authorization` header |
+| Service-to-service calls | Domain APIs | Typically direct to the owning service's port with the caller's `Authorization` header |
 | Any service | Other services, asynchronously | Events through RabbitMQ (`contracts/events`) |
 | Notification | (receives work) | Only from events and backend calls; never from the browser |
 
@@ -101,8 +129,8 @@ Rules:
 ### Who does what
 
 - **Identity Service issues JWTs** (`POST /api/auth/login`, `POST /api/auth/google/exchange`, `POST /api/auth/refresh`). It is the only service that signs tokens.
-- **Every protected service verifies JWTs itself**, with the shared `JWT_SECRET`, in `config/SecurityConfig.java`. A request reaching a service is never trusted just because it came through the Gateway.
-- **Every service enforces its own role rules** on its endpoints, with `@PreAuthorize`.
+- **Every protected service verifies JWTs itself** with the shared `JWT_SECRET`. Spring services configure verification in `config/SecurityConfig.java`. The AI service verifies tokens in [app/security.py](backend/ai-service/app/security.py).
+- **Every service enforces its own role rules.** Spring endpoints use `@PreAuthorize`. The AI service checks the signed-in role before executing a tool.
 - **The API Gateway checks the token first**, as an extra layer, never as the only one (see [The API Gateway](#the-api-gateway) below). Services still verify every token themselves.
 
 ### The token
